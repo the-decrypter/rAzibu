@@ -314,9 +314,12 @@ static void activate(GtkApplication *app, gpointer data)
     pack(home, privacy_card);
     GtkWidget *apps = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_box_set_homogeneous(GTK_BOX(apps), TRUE);
-    pack(apps, card("Firefox ESR", "Browse with tracking protection.", button("Open Firefox", G_CALLBACK(launch), "/usr/bin/razibu-browser")));
-    pack(apps, card("Session files", "Open downloads and local files.", button("Browse files", G_CALLBACK(files), NULL)));
-    pack(apps, card("Terminal", "Run shell commands.", button("Open Terminal", G_CALLBACK(launch), "/usr/bin/foot")));
+    gtk_box_pack_start(GTK_BOX(apps), card("Firefox ESR", "Browse with tracking protection.",
+        button("Open Firefox", G_CALLBACK(launch), "/usr/bin/razibu-browser")), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(apps), card("Session files", "Open downloads and local files.",
+        button("Browse files", G_CALLBACK(files), NULL)), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(apps), card("Terminal", "Run shell commands.",
+        button("Open Terminal", G_CALLBACK(launch), "/usr/bin/foot")), TRUE, TRUE, 0);
     pack(home, apps);
 
     GtkWidget *network_page = page();

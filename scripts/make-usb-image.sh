@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export PATH="$PATH:/usr/sbin:/sbin"
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 images=$1
 output=$2

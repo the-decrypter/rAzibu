@@ -3,7 +3,6 @@ name: Build rAzibu Live
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:

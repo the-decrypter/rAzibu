@@ -54,12 +54,13 @@ with tempfile.TemporaryDirectory() as temp:
     media = Path(temp) / "profile-usb.img"
     fixture = Path(temp) / "READY.TXT"
     fixture.write_text("razibu-usb-test\n")
-    subprocess.run(["mkfs.fat", "-C", "-n", "RZ_TEST_USB", str(media), "16384"],
+    mkfs = shutil.which("mkfs.fat") or "/usr/sbin/mkfs.fat"
+    subprocess.run([mkfs, "-C", "-n", "RZ_TEST_USB", str(media), "16384"],
                    check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["mcopy", "-i", str(media), str(fixture), "::/READY.TXT"], check=True)
     cmd = [
         "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-cpu", "max",
-        "-m", "2048", "-smp", "2", "-display", "none", "-monitor", "none",
+        "-m", "3072", "-smp", "2", "-display", "none", "-monitor", "none",
         "-serial", "stdio", "-no-reboot", "-nic", "user,model=virtio-net-pci",
         "-qmp", f"unix:{Path(temp) / 'qmp.sock'},server=on,wait=off",
         "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
@@ -91,6 +92,8 @@ with tempfile.TemporaryDirectory() as temp:
                         guest.stdin.write(b"\x1b[B\r")
                         guest.stdin.flush()
                         selected = True
+                    if b"systemctl status razibu-selftest.service" in pending:
+                        break
                     if b"RAZIBU LIVE SELFTEST PASS" in pending:
                         if arguments.screenshot:
                             screenshot(str(Path(temp) / "qmp.sock"), Path(temp) / "screen.ppm", arguments.screenshot)

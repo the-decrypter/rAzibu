@@ -24,12 +24,12 @@ RuntimeDirectory=razibu-session
 RuntimeDirectoryMode=0700
 TTYPath=/dev/tty1
 StandardInput=tty
-StandardOutput=journal
-StandardError=journal
+StandardOutput=append:/run/razibu-desktop.log
+StandardError=inherit
 TTYReset=yes
 TTYVHangup=yes
 UtmpIdentifier=tty1
-ExecStart=/usr/bin/dbus-run-session -- /usr/bin/weston --tty=1 --backend=drm-backend.so --renderer=pixman --config=/etc/xdg/weston/weston.ini
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/weston --backend=drm --renderer=pixman --config=/etc/xdg/weston/weston.ini
 Restart=on-failure
 RestartSec=2
 

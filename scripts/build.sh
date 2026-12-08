@@ -28,7 +28,7 @@ chmod +x "$repo/board/post-build.sh"
 make -C "$buildroot" O="$work/out" BR2_EXTERNAL="$repo" razibu_x86_64_defconfig
 for config in BR2_INIT_SYSTEMD BR2_PACKAGE_NETWORK_MANAGER_CLI BR2_PACKAGE_WESTON_DRM \
               BR2_PACKAGE_LIBGTK3_WAYLAND BR2_PACKAGE_NFTABLES BR2_PACKAGE_SUDO \
-              BR2_PACKAGE_FOOT BR2_PACKAGE_WPA_SUPPLICANT_DBUS; do
+              BR2_PACKAGE_FOOT BR2_PACKAGE_WPA_SUPPLICANT_DBUS BR2_PACKAGE_LIBGTK3_X11; do
     grep -qx "$config=y" "$work/out/.config" || { echo "Required option missing: $config" >&2; exit 1; }
 done
 make -C "$buildroot" O="$work/out" -j "${JOBS:-$(nproc)}"

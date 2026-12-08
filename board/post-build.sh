@@ -15,7 +15,9 @@ for service in razibu-firewall razibu-desktop razibu-selftest; do
     [ "$service" != razibu-firewall ] || target=multi-user
     ln -sfn "../$service.service" "$root/etc/systemd/system/$target.target.wants/$service.service"
 done
-rm -f -- "$root/etc/systemd/system/getty.target.wants/getty@tty1.service"
+ln -sfn /dev/null "$root/etc/systemd/system/getty@tty1.service"
+ln -sfn /dev/null "$root/etc/systemd/system/serial-getty@ttyS0.service"
+ln -sfn /dev/null "$root/etc/systemd/system/systemd-vconsole-setup.service"
 chmod 0440 "$root/etc/sudoers.d/razibu-network"
 chmod 0755 "$root/usr/libexec/razibu-net" "$root/usr/libexec/razibu-selftest" "$root/usr/bin/razibu-browser" "$root/usr/bin/razibu-files"
 compiler=$(find "$HOST_DIR/bin" -maxdepth 1 -name 'x86_64-buildroot-linux-gnu-gcc' -print -quit)
@@ -28,6 +30,6 @@ export PKG_CONFIG_LIBDIR="$STAGING_DIR/usr/lib/pkgconfig:$STAGING_DIR/usr/share/
 read -r -a gtk_flags <<< "$("$HOST_DIR/bin/pkg-config" --cflags --libs gtk+-3.0)"
 "$compiler" -O2 -Wall -Wextra -Werror -o "$root/usr/bin/razibu-workspace" \
     "$repo/desktop/workspace.c" "${gtk_flags[@]}"
-python3 "$repo/desktop/artwork.py" "$root/usr/share/razibu"
+/usr/bin/python3 "$repo/desktop/artwork.py" "$root/usr/share/razibu"
 printf 'NAME="rAzibu"\nID=razibu\nVERSION_ID="0.1.0"\nPRETTY_NAME="rAzibu 0.1.0 Live"\n' > "$root/usr/lib/os-release"
 ln -sfn ../usr/lib/os-release "$root/etc/os-release"
