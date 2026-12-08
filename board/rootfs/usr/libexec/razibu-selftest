@@ -5,6 +5,15 @@ for attempt in $(seq 1 30); do
     sleep 1
 done
 test -S /run/razibu-session/wayland-1 || test -S /run/razibu-session/wayland-0
+for attempt in $(seq 1 10); do
+    pidof razibu-workspace >/dev/null && break
+    sleep 1
+done
+pidof razibu-workspace
+/usr/libexec/razibu-net usb-attach
+test "$(cat /media/usb/READY.TXT)" = razibu-usb-test
+findmnt -n -o OPTIONS /media/usb | grep -q '^ro,'
+/usr/libexec/razibu-net usb-detach
 nft list table inet razibu | grep -q 'hook output priority filter; policy drop'
 test -f /etc/firefox/policies/policies.json
 /usr/libexec/razibu-net status | grep -q 'Network locked'

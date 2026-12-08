@@ -31,7 +31,7 @@ bash scripts/build.sh
 python3 scripts/smoke.py dist/rAzibu-Live-x86_64.img
 ```
 
-The build outputs an MBR-partitioned UEFI USB image and checksum in `dist/`. The VM check boots the raw image through OVMF and USB emulation, checks the Wayland socket and default network lock, exchanges packets with a test WireGuard peer, checks lockdown after disconnect, and launches Firefox headlessly. Use at least 2 GiB of RAM for an initial VM test.
+The build outputs an MBR-partitioned UEFI USB image and checksum in `dist/`. The VM check boots the raw image through OVMF and USB emulation, checks the Wayland socket and default network lock, checks read-only USB mounting, exchanges packets with a test WireGuard peer, checks lockdown after disconnect, and launches Firefox headlessly. Use at least 2 GiB of RAM for an initial VM test.
 
 From Windows PowerShell:
 

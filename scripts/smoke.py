@@ -18,6 +18,12 @@ code, template = next((code, template) for code, template in pairs if code.is_fi
 with tempfile.TemporaryDirectory() as temp:
     nvram = Path(temp) / "ovmf-vars.fd"
     shutil.copyfile(template, nvram)
+    media = Path(temp) / "profile-usb.img"
+    fixture = Path(temp) / "READY.TXT"
+    fixture.write_text("razibu-usb-test\n")
+    subprocess.run(["mkfs.fat", "-C", "-n", "RZ_TEST_USB", str(media), "16384"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["mcopy", "-i", str(media), str(fixture), "::/READY.TXT"], check=True)
     cmd = [
         "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-cpu", "max",
         "-m", "2048", "-smp", "2", "-display", "none", "-monitor", "none",
@@ -27,6 +33,8 @@ with tempfile.TemporaryDirectory() as temp:
         "-device", "virtio-vga", "-device", "qemu-xhci",
         "-drive", f"file={image},if=none,id=usb,format=raw,readonly=on",
         "-device", "usb-storage,drive=usb,removable=on,bootindex=1",
+        "-drive", f"file={media},if=none,id=second,format=raw,readonly=on",
+        "-device", "usb-storage,drive=second,removable=on",
     ]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, bufsize=0) as guest:

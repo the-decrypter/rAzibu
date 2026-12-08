@@ -27,33 +27,42 @@ def run(*argv, data=None, optional=False):
 
 def table(mode, endpoint=None):
     run("nft", "add", "table", "inet", "razibu")
-    rules = [
+    input_rules = [
+        'iifname "lo" accept',
+        "meta nfproto ipv4 udp sport 67 udp dport 68 accept",
+    ]
+    output_rules = [
         'oifname "lo" accept',
-        "udp sport 68 udp dport 67 accept",
+        "meta nfproto ipv4 udp sport 68 udp dport 67 accept",
     ]
     if mode == "direct":
-        rules.append("accept")
+        input_rules.append("ct state established,related accept")
+        output_rules.append("accept")
     if mode == "vpn":
         host, port = endpoint
-        rules.extend([
+        input_rules.extend([
+            f'iifname "{INTERFACE}" ct state established,related accept',
+            f"ip saddr {host} udp sport {port} ct state established accept",
+            "ip protocol icmp ct state related accept",
+        ])
+        output_rules.extend([
             f'oifname "{INTERFACE}" accept',
             f"meta mark {MARK} ip daddr {host} udp dport {port} accept",
         ])
-    output = "\n".join(rules)
+    incoming = "\n".join(input_rules)
+    outgoing = "\n".join(output_rules)
     run("nft", "-f", "-", data=f"""flush table inet razibu
 table inet razibu {{
     chain input {{
         type filter hook input priority filter; policy drop;
-        iifname "lo" accept
-        ct state established,related accept
-        udp sport 67 udp dport 68 accept
+        {incoming}
     }}
     chain forward {{
         type filter hook forward priority filter; policy drop;
     }}
     chain output {{
         type filter hook output priority filter; policy drop;
-        {output}
+        {outgoing}
     }}
 }}
 """)
