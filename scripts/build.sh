@@ -16,14 +16,15 @@ download() {
         mv -- "$out.part" "$out"
     fi
 }
-download "https://buildroot.org/downloads/$archive" "$work/$archive" sha256 \
+download "https://buildroot.org/downloads/$archive" "$work/$archive" sha256sum \
     fa79fa606387b3d485a6cfd30eb2302b2cc30775ffb668f2a1269ff4c9674b6b
 firefox=153.8.0esr
 export RAZIBU_FIREFOX_ARCHIVE="$work/firefox-$firefox.tar.xz"
 download "https://archive.mozilla.org/pub/firefox/releases/$firefox/linux-x86_64/en-US/firefox-$firefox.tar.xz" \
-    "$RAZIBU_FIREFOX_ARCHIVE" sha512 \
+    "$RAZIBU_FIREFOX_ARCHIVE" sha512sum \
     35e7b54b58aca4516e0d7992ddfdc30102c236dedc269e1f53a1581b1ca7cb55b9f946c57acf98eff3a4add594af08cfe083d33665aa0a2ab230bd2f0c38b4e1
 if [[ ! -f "$buildroot/Makefile" ]]; then tar -xf "$work/$archive" -C "$work"; fi
+chmod +x "$repo/board/post-build.sh"
 chmod +x "$repo/board/post-build.sh"
 make -C "$buildroot" O="$work/out" BR2_EXTERNAL="$repo" razibu_x86_64_defconfig
 for config in BR2_INIT_SYSTEMD BR2_PACKAGE_NETWORK_MANAGER_CLI BR2_PACKAGE_WESTON_DRM \

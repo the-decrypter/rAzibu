@@ -157,6 +157,8 @@ static void import_vpn(GtkButton *button, gpointer data)
     (void)data;
     GtkFileChooserNative *chooser = gtk_file_chooser_native_new("Choose a WireGuard profile",
         GTK_WINDOW(window), GTK_FILE_CHOOSER_ACTION_OPEN, "Connect VPN", "Cancel");
+    if (g_file_test("/media/usb", G_FILE_TEST_IS_DIR))
+        gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(chooser), "/media/usb");
     GtkFileFilter *filter = gtk_file_filter_new();
     gtk_file_filter_set_name(filter, "WireGuard profile (.conf)");
     gtk_file_filter_add_pattern(filter, "*.conf");
@@ -324,6 +326,8 @@ static void activate(GtkApplication *app, gpointer data)
     GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     pack(actions, button("Join Wi-Fi", G_CALLBACK(join_wifi), NULL));
     pack(actions, button("Scan for Wi-Fi", G_CALLBACK(network_click), "wifi-list"));
+    pack(actions, button("Open USB read-only", G_CALLBACK(network_click), "usb-attach"));
+    pack(actions, button("Detach USB", G_CALLBACK(network_click), "usb-detach"));
     pack(options, actions);
     GtkWidget *vpn = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     pack(vpn, button("Import WireGuard profile", G_CALLBACK(import_vpn), NULL));

@@ -3,6 +3,7 @@
 
 import fcntl
 import ipaddress
+import json
 import os
 from pathlib import Path
 import re
@@ -191,6 +192,38 @@ def wifi_join():
     print("Wi-Fi connected.")
 
 
+def removable_media(action):
+    destination = Path("/media/usb")
+    if action == "usb-detach":
+        if os.path.ismount(destination):
+            run("umount", str(destination))
+        print("USB detached.")
+        return
+    if os.path.ismount(destination):
+        print("Read-only USB available at /media/usb.")
+        return
+    storage = json.loads(run("lsblk", "--json", "--output", "NAME,PATH,TYPE,TRAN,FSTYPE,LABEL"))
+    candidates = []
+    for disk in storage["blockdevices"]:
+        if disk["type"] != "disk" or disk["tran"] != "usb":
+            continue
+        for item in disk.get("children", []) + [disk]:
+            if item["type"] not in ("part", "disk") or item["fstype"] not in ("vfat", "exfat"):
+                continue
+            if str(item["label"]).upper() == "RAZIBU_BOOT":
+                continue
+            if not re.fullmatch(r"/dev/sd[a-z]+[0-9]*", item["path"]):
+                continue
+            candidates.append(item)
+    if len(candidates) != 1:
+        raise RuntimeError("Connect one FAT32 or exFAT data USB alongside the rAzibu boot USB.")
+    item = candidates[0]
+    destination.mkdir(mode=0o755, parents=True, exist_ok=True)
+    run("mount", "-t", item["fstype"], "-o", "ro,nosuid,nodev,noexec,uid=1000,gid=1000,umask=077",
+        item["path"], str(destination))
+    print("Read-only USB available at /media/usb.")
+
+
 def main():
     if os.geteuid() != 0 or len(sys.argv) != 2:
         raise RuntimeError("Network control requires the live session administrator.")
@@ -205,6 +238,9 @@ def main():
     modefile = STATE / "mode"
     with (STATE / "lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if action in ("usb-attach", "usb-detach"):
+            removable_media(action)
+            return
         if action == "status":
             mode = modefile.read_text().strip() if modefile.exists() else "unknown"
             if mode == "vpn":

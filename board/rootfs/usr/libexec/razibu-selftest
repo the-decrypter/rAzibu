@@ -9,6 +9,51 @@ nft list table inet razibu | grep -q 'hook output priority filter; policy drop'
 test -f /etc/firefox/policies/policies.json
 /usr/libexec/razibu-net status | grep -q 'Network locked'
 systemctl is-active NetworkManager.service
+peer=$(mktemp -d)
+cleanup() {
+    /usr/libexec/razibu-net locked
+    ip link del rz-transport 2>/dev/null || true
+    ip netns del rz-peer 2>/dev/null || true
+    rm -rf "$peer"
+}
+trap cleanup EXIT
+umask 077
+ip netns add rz-peer
+ip link add rz-transport type veth peer name rz-endpoint
+ip link set rz-endpoint netns rz-peer
+ip address add 198.18.0.1/24 dev rz-transport
+ip link set rz-transport up
+ip -n rz-peer address add 198.18.0.2/24 dev rz-endpoint
+ip -n rz-peer link set rz-endpoint up
+wg genkey > "$peer/server"
+wg genkey > "$peer/client"
+wg pubkey < "$peer/server" > "$peer/server.pub"
+wg pubkey < "$peer/client" > "$peer/client.pub"
+ip -n rz-peer link add tunnel type wireguard
+ip netns exec rz-peer wg set tunnel private-key "$peer/server" listen-port 51820 \
+    peer "$(cat "$peer/client.pub")" allowed-ips 10.97.0.2/32
+ip -n rz-peer address add 10.97.0.1/24 dev tunnel
+ip -n rz-peer link set tunnel up
+if ping -c 1 -W 1 198.18.0.2; then echo 'Egress escaped initial lockdown'; exit 1; fi
+/usr/libexec/razibu-net direct
+ping -c 1 -W 3 198.18.0.2
+cat > "$peer/client.conf" <<PROFILE
+[Interface]
+PrivateKey = $(cat "$peer/client")
+Address = 10.97.0.2/24
+DNS = 10.97.0.1
+[Peer]
+PublicKey = $(cat "$peer/server.pub")
+Endpoint = 198.18.0.2:51820
+AllowedIPs = 0.0.0.0/0
+PROFILE
+/usr/libexec/razibu-net vpn < "$peer/client.conf"
+ping -c 2 -W 4 10.97.0.1
+if ping -c 1 -W 1 198.18.0.2; then echo 'Egress escaped VPN lockdown'; exit 1; fi
+ip -n rz-peer link del tunnel
+if ping -c 1 -W 1 198.18.0.2; then echo 'Egress escaped after tunnel failure'; exit 1; fi
+cleanup
+trap - EXIT
 /opt/firefox/firefox --version
 systemd-run --quiet --wait --pipe --uid=razibu --setenv=HOME=/home/razibu \
     --setenv=MOZ_HEADLESS=1 -- /opt/firefox/firefox --headless --screenshot /tmp/razibu-firefox.png about:blank

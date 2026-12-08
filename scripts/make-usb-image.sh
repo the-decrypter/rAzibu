@@ -8,7 +8,7 @@ trap 'rm -r -- "$staging"' EXIT
 efi="$staging/efi.fat"
 boot="$staging/BOOTX64.EFI"
 disk="$staging/disk.img"
-grub-mkstandalone -O x86_64-efi -o "$boot" --modules="part_msdos fat normal linux serial search" \
+grub-mkstandalone -O x86_64-efi -o "$boot" --modules="part_msdos fat normal linux serial search search_label" \
     "boot/grub/grub.cfg=$repo/board/grub.cfg"
 # Size the FAT partition for the payload plus room for filesystem metadata.
 bytes=$(stat --printf='%s\n' "$images/bzImage" "$images/rootfs.cpio.gz" "$boot" | awk '{sum += $1} END {printf "%.0f", sum}')
