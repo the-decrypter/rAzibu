@@ -1,0 +1,14 @@
+[Unit]
+Description=rAzibu network lockdown
+DefaultDependencies=no
+Before=network-pre.target NetworkManager.service
+Wants=network-pre.target
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/razibu-net locked
+
+[Install]
+WantedBy=multi-user.target

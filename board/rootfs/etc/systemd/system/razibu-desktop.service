@@ -1,0 +1,37 @@
+[Unit]
+Description=rAzibu desktop
+Conflicts=getty@tty1.service
+After=systemd-user-sessions.service systemd-logind.service systemd-udev-trigger.service dbus.service
+Wants=systemd-logind.service dbus.service
+StartLimitIntervalSec=30
+StartLimitBurst=3
+
+[Service]
+User=razibu
+Group=razibu
+PAMName=razibu-weston
+WorkingDirectory=/home/razibu
+Environment=HOME=/home/razibu
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_SESSION_CLASS=user
+Environment=XDG_SEAT=seat0
+Environment=XDG_VTNR=1
+Environment=XDG_RUNTIME_DIR=/run/razibu-session
+Environment=LIBSEAT_BACKEND=logind
+Environment=MOZ_ENABLE_WAYLAND=1
+Environment=XDG_CURRENT_DESKTOP=Weston
+RuntimeDirectory=razibu-session
+RuntimeDirectoryMode=0700
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+UtmpIdentifier=tty1
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/weston --tty=1 --backend=drm-backend.so --renderer=pixman --config=/etc/xdg/weston/weston.ini
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

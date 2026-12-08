@@ -1,0 +1,31 @@
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "CaptivePortal": false,
+    "NetworkPrediction": false,
+    "DisableFormHistory": true,
+    "EnableTrackingProtection": {
+      "Value": true,
+      "Cryptomining": true,
+      "Fingerprinting": true,
+      "EmailTracking": true
+    },
+    "HTTPSOnlyMode": "enabled",
+    "FirefoxHome": {
+      "Search": true,
+      "TopSites": false,
+      "SponsoredTopSites": false,
+      "Highlights": false,
+      "Pocket": false,
+      "SponsoredPocket": false,
+      "Snippets": false,
+      "Locked": true
+    },
+    "Preferences": {
+      "network.connectivity-service.enabled": {"Value": false, "Status": "locked"},
+      "browser.urlbar.suggest.quicksuggest.sponsored": {"Value": false, "Status": "locked"},
+      "network.trr.mode": {"Value": 5, "Status": "locked"}
+    }
+  }
+}

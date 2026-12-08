@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Boot the raw removable-media image under OVMF and run its guest self-test."""
+from pathlib import Path
+import os
+import selectors
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+image = Path(sys.argv[1]).resolve(strict=True)
+pairs = [
+    (Path("/usr/share/OVMF/OVMF_CODE_4M.fd"), Path("/usr/share/OVMF/OVMF_VARS_4M.fd")),
+    (Path("/usr/share/OVMF/OVMF_CODE.fd"), Path("/usr/share/OVMF/OVMF_VARS.fd")),
+]
+code, template = next((code, template) for code, template in pairs if code.is_file() and template.is_file())
+with tempfile.TemporaryDirectory() as temp:
+    nvram = Path(temp) / "ovmf-vars.fd"
+    shutil.copyfile(template, nvram)
+    cmd = [
+        "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-cpu", "max",
+        "-m", "2048", "-smp", "2", "-display", "none", "-monitor", "none",
+        "-serial", "stdio", "-no-reboot", "-nic", "user,model=virtio-net-pci",
+        "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
+        "-drive", f"if=pflash,format=raw,unit=1,file={nvram}",
+        "-device", "virtio-vga", "-device", "qemu-xhci",
+        "-drive", f"file={image},if=none,id=usb,format=raw,readonly=on",
+        "-device", "usb-storage,drive=usb,removable=on,bootindex=1",
+    ]
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, bufsize=0) as guest:
+        deadline = time.monotonic() + 250
+        pending = b""
+        selected = False
+        try:
+            with selectors.DefaultSelector() as listen:
+                listen.register(guest.stdout, selectors.EVENT_READ)
+                while time.monotonic() < deadline:
+                    if not listen.select(timeout=1):
+                        continue
+                    data = os.read(guest.stdout.fileno(), 8192)
+                    if not data:
+                        break
+                    sys.stdout.buffer.write(data)
+                    sys.stdout.buffer.flush()
+                    pending = (pending + data)[-16000:]
+                    if not selected and b"rAzibu live image self-test" in pending:
+                        guest.stdin.write(b"\x1b[B\r")
+                        guest.stdin.flush()
+                        selected = True
+                    if b"RAZIBU LIVE SELFTEST PASS" in pending:
+                        sys.exit(0)
+            sys.exit("rAzibu live USB smoke test failed or timed out")
+        finally:
+            if guest.poll() is None:
+                guest.terminate()

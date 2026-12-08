@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+for attempt in $(seq 1 30); do
+    [ ! -S /run/razibu-session/wayland-1 ] && [ ! -S /run/razibu-session/wayland-0 ] || break
+    sleep 1
+done
+test -S /run/razibu-session/wayland-1 || test -S /run/razibu-session/wayland-0
+nft list table inet razibu | grep -q 'hook output priority filter; policy drop'
+test -f /etc/firefox/policies/policies.json
+/usr/libexec/razibu-net status | grep -q 'Network locked'
+systemctl is-active NetworkManager.service
+/opt/firefox/firefox --version
+systemd-run --quiet --wait --pipe --uid=razibu --setenv=HOME=/home/razibu \
+    --setenv=MOZ_HEADLESS=1 -- /opt/firefox/firefox --headless --screenshot /tmp/razibu-firefox.png about:blank
+test -s /tmp/razibu-firefox.png
+printf 'RAZIBU LIVE SELFTEST PASS\n'

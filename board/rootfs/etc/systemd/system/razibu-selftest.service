@@ -1,0 +1,16 @@
+[Unit]
+Description=rAzibu live image self-test
+ConditionKernelCommandLine=razibu.smoke=1
+After=razibu-desktop.service razibu-firewall.service
+Requires=razibu-desktop.service razibu-firewall.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=95
+ExecStart=/usr/libexec/razibu-selftest
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS0
+
+[Install]
+WantedBy=graphical.target

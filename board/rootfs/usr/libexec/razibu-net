@@ -1,0 +1,242 @@
+#!/usr/bin/python3
+"""Manage this live session's network policy with an allowlisted profile format."""
+
+import fcntl
+import ipaddress
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+STATE = Path("/run/razibu-network")
+INTERFACE = "rz0"
+MARK = "51871"
+NETWORK_CMD = {"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
+
+
+def run(*argv, data=None, optional=False):
+    result = subprocess.run(argv, input=data, capture_output=True, text=True,
+                            env=NETWORK_CMD, timeout=45)
+    if result.returncode and not optional:
+        raise RuntimeError(f"{argv[0]} could not complete the network operation.")
+    return result.stdout
+
+
+def table(mode, endpoint=None):
+    run("nft", "add", "table", "inet", "razibu")
+    rules = [
+        'oifname "lo" accept',
+        "udp sport 68 udp dport 67 accept",
+    ]
+    if mode == "direct":
+        rules.append("accept")
+    if mode == "vpn":
+        host, port = endpoint
+        rules.extend([
+            f'oifname "{INTERFACE}" accept',
+            f"meta mark {MARK} ip daddr {host} udp dport {port} accept",
+        ])
+    output = "\n".join(rules)
+    run("nft", "-f", "-", data=f"""flush table inet razibu
+table inet razibu {{
+    chain input {{
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        ct state established,related accept
+        udp sport 67 udp dport 68 accept
+    }}
+    chain forward {{
+        type filter hook forward priority filter; policy drop;
+    }}
+    chain output {{
+        type filter hook output priority filter; policy drop;
+        {output}
+    }}
+}}
+""")
+
+
+def clear_tunnel():
+    run("resolvectl", "revert", INTERFACE, optional=True)
+    run("ip", "link", "del", INTERFACE, optional=True)
+    for family in ("-4", "-6"):
+        for priority in ("90", "100"):
+            run("ip", family, "rule", "del", "priority", priority, optional=True)
+
+
+def profile(raw):
+    if len(raw) > 16384:
+        raise ValueError("The WireGuard file exceeds 16 KiB.")
+    sections = {}
+    current = None
+    allowed = {
+        "Interface": {"PrivateKey", "Address", "DNS", "ListenPort", "MTU"},
+        "Peer": {"PublicKey", "PresharedKey", "Endpoint", "AllowedIPs", "PersistentKeepalive"},
+    }
+    for original in raw.decode("utf-8-sig").splitlines():
+        line = original.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line in ("[Interface]", "[Peer]"):
+            current = line[1:-1]
+            if current in sections:
+                raise ValueError("Use a single-interface, single-peer WireGuard file.")
+            sections[current] = {}
+            continue
+        key, separator, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if not separator or current is None or key not in allowed[current] or key in sections[current]:
+            raise ValueError("The WireGuard file contains a duplicate or unsupported directive.")
+        sections[current][key] = value
+
+    def require(section, key):
+        if not sections.get(section, {}).get(key):
+            raise ValueError(f"The WireGuard file requires {key} in [{section}].")
+        return sections[section][key]
+
+    interface = sections.get("Interface", {})
+    peer = sections.get("Peer", {})
+    key_pattern = r"[A-Za-z0-9+/]{43}="
+    keys = [require("Interface", "PrivateKey"), require("Peer", "PublicKey")]
+    if "PresharedKey" in peer:
+        keys.append(peer["PresharedKey"])
+    if any(not re.fullmatch(key_pattern, key) for key in keys):
+        raise ValueError("Invalid WireGuard key format.")
+    raw_host, sep, raw_port = require("Peer", "Endpoint").rpartition(":")
+    try:
+        endpoint = (str(ipaddress.IPv4Address(raw_host)), int(raw_port))
+        if not sep or not 1 <= endpoint[1] <= 65535:
+            raise ValueError()
+        addresses = [str(ipaddress.ip_interface(addr.strip())) for addr in require("Interface", "Address").split(",")]
+        dns = [str(ipaddress.ip_address(addr.strip())) for addr in require("Interface", "DNS").split(",")]
+        networks = [str(ipaddress.ip_network(addr.strip(), strict=True)) for addr in require("Peer", "AllowedIPs").split(",")]
+    except ValueError:
+        raise ValueError("Use an IPv4 endpoint, IP addresses for DNS, and valid tunnel addresses and routes.") from None
+    if set(networks) - {"0.0.0.0/0", "::/0"} or "0.0.0.0/0" not in networks:
+        raise ValueError("Use a full-tunnel profile with AllowedIPs = 0.0.0.0/0 and optional ::/0.")
+    if not any(":" not in addr for addr in addresses):
+        raise ValueError("The profile requires an IPv4 tunnel address and DNS reachable through the tunnel.")
+    if any(":" in server for server in dns) and "::/0" not in networks:
+        raise ValueError("IPv6 DNS requires an IPv6 default tunnel route.")
+    if "::/0" in networks and not any(":" in addr for addr in addresses):
+        raise ValueError("The IPv6 default tunnel route requires an IPv6 tunnel address.")
+    for entries, key, minimum, maximum in (
+        (interface, "ListenPort", 1, 65535), (interface, "MTU", 1280, 9000),
+        (peer, "PersistentKeepalive", 0, 65535),
+    ):
+        if key in entries and (not entries[key].isascii() or not entries[key].isdecimal() or
+                               not minimum <= int(entries[key]) <= maximum):
+            raise ValueError(f"Invalid {key}.")
+    wireguard = ["[Interface]", f"PrivateKey={interface['PrivateKey']}", f"FwMark={MARK}"]
+    if "ListenPort" in interface:
+        wireguard.append(f"ListenPort={interface['ListenPort']}")
+    wireguard.append("[Peer]")
+    wireguard.extend(f"{key}={peer[key]}" for key in ("PublicKey", "PresharedKey", "PersistentKeepalive") if key in peer)
+    wireguard.extend([f"Endpoint={endpoint[0]}:{endpoint[1]}", f"AllowedIPs={','.join(networks)}"])
+    return endpoint, addresses, dns, networks, interface.get("MTU", "1380"), "\n".join(wireguard) + "\n"
+
+
+def connect(details):
+    endpoint, addresses, dns, networks, mtu, configuration = details
+    run("ip", "link", "add", "dev", INTERFACE, "type", "wireguard")
+    run("wg", "setconf", INTERFACE, "/dev/stdin", data=configuration)
+    for address in addresses:
+        run("ip", "address", "add", address, "dev", INTERFACE)
+    run("ip", "link", "set", "dev", INTERFACE, "mtu", mtu, "up")
+    for network in networks:
+        family = "-6" if ":" in network else "-4"
+        run("ip", family, "route", "add", network, "dev", INTERFACE, "table", MARK)
+        run("ip", family, "rule", "add", "priority", "90", "table", "main", "suppress_prefixlength", "0")
+        run("ip", family, "rule", "add", "priority", "100", "not", "fwmark", MARK, "table", MARK)
+    run("resolvectl", "dns", INTERFACE, *dns)
+    run("resolvectl", "domain", INTERFACE, "~.")
+    table("vpn", endpoint)
+
+
+def wifi_join():
+    payload = sys.stdin.buffer.read(257)
+    if len(payload) > 256:
+        raise ValueError("Wi-Fi credentials are too long.")
+    fields = payload.decode("utf-8").split("\n")
+    if len(fields) != 2:
+        raise ValueError("Wi-Fi credentials must be supplied on two lines.")
+    ssid, secret = fields
+    if not isinstance(ssid, str) or not 1 <= len(ssid.encode()) <= 32 or any(ord(c) < 32 for c in ssid):
+        raise ValueError("Enter a valid SSID.")
+    if not isinstance(secret, str) or (secret and not 8 <= len(secret) <= 63) or any(ord(c) < 32 for c in secret):
+        raise ValueError("Enter a WPA password of 8–63 characters, or leave it blank for an open network.")
+    device = next((line.split(":", 1)[1] for line in run("nmcli", "-t", "-f", "TYPE,DEVICE", "device").splitlines()
+                   if line.startswith("wifi:")), "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", device):
+        raise RuntimeError("No supported Wi-Fi adapter was detected.")
+    import uuid
+    connection = str(uuid.uuid4())
+    args = ["nmcli", "connection", "add", "type", "wifi", "ifname", device,
+            "con-name", "rAzibu " + ssid, "connection.uuid", connection,
+            "connection.autoconnect", "no", "ssid", ssid]
+    if secret:
+        args += ["802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.psk-flags", "2"]
+    run(*args)
+    try:
+        if secret:
+            run("nmcli", "--wait", "30", "connection", "up", "uuid", connection,
+                "passwd-file", "/dev/stdin", data=f"802-11-wireless-security.psk:{secret}\n")
+        else:
+            run("nmcli", "--wait", "30", "connection", "up", "uuid", connection)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        run("nmcli", "connection", "delete", "uuid", connection, optional=True)
+        raise RuntimeError("Wi-Fi setup failed. Check the network name, password, and adapter.") from None
+    print("Wi-Fi connected.")
+
+
+def main():
+    if os.geteuid() != 0 or len(sys.argv) != 2:
+        raise RuntimeError("Network control requires the live session administrator.")
+    action = sys.argv[1]
+    if action == "wifi-list":
+        print(run("nmcli", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"))
+        return
+    if action == "wifi-join":
+        wifi_join()
+        return
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    modefile = STATE / "mode"
+    with (STATE / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if action == "status":
+            mode = modefile.read_text().strip() if modefile.exists() else "unknown"
+            if mode == "vpn":
+                hs = run("wg", "show", INTERFACE, "latest-handshakes", optional=True).split()
+                age = round(time.time() - int(hs[1])) if len(hs) == 2 and int(hs[1]) > 0 else None
+                print(f"VPN · Last handshake {max(0, age)}s ago" if age is not None else "VPN only · Awaiting handshake")
+            else:
+                print({"locked": "Offline · Network locked", "direct": "Direct connection enabled"}.get(mode, "Network state unavailable"))
+            return
+        if action not in ("locked", "direct", "vpn"):
+            raise ValueError("Unknown network operation.")
+        details = profile(sys.stdin.buffer.read(16385)) if action == "vpn" else None
+        table("locked")
+        modefile.write_text("locked\n")
+        clear_tunnel()
+        try:
+            if action == "vpn":
+                connect(details)
+            elif action == "direct":
+                table("direct")
+        except Exception:
+            table("locked")
+            clear_tunnel()
+            raise
+        modefile.write_text(action + "\n")
+        print({"locked": "Offline · Network locked", "direct": "Direct connection enabled",
+               "vpn": "VPN only · Awaiting handshake"}[action])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

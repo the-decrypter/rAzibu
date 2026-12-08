@@ -1,0 +1,1 @@
+razibu ALL=(root) NOPASSWD: /usr/libexec/razibu-net locked, /usr/libexec/razibu-net direct, /usr/libexec/razibu-net vpn, /usr/libexec/razibu-net status, /usr/libexec/razibu-net wifi-list, /usr/libexec/razibu-net wifi-join
