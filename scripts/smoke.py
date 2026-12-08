@@ -1,15 +1,48 @@
 #!/usr/bin/env python3
 """Boot the raw removable-media image under OVMF and run its guest self-test."""
 from pathlib import Path
+import argparse
+import json
 import os
 import selectors
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 
-image = Path(sys.argv[1]).resolve(strict=True)
+def screenshot(monitor, filename, output):
+    from PIL import Image
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(5)
+        client.connect(monitor)
+        with client.makefile("rb") as reader:
+            if "QMP" not in json.loads(reader.readline()):
+                raise RuntimeError("QEMU monitor handshake failed")
+            for command in [
+                {"execute": "qmp_capabilities"},
+                {"execute": "screendump", "arguments": {"filename": str(filename)}},
+            ]:
+                client.sendall(json.dumps(command).encode() + b"\n")
+                for raw in reader:
+                    message = json.loads(raw)
+                    if "error" in message:
+                        raise RuntimeError(str(message["error"]))
+                    if "return" in message:
+                        break
+                else:
+                    raise RuntimeError("QEMU monitor closed before replying")
+    with Image.open(filename) as screen:
+        screen.save(output)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("image", type=Path)
+parser.add_argument("--screenshot", type=Path)
+arguments = parser.parse_args()
+image = arguments.image.resolve(strict=True)
 pairs = [
     (Path("/usr/share/OVMF/OVMF_CODE_4M.fd"), Path("/usr/share/OVMF/OVMF_VARS_4M.fd")),
     (Path("/usr/share/OVMF/OVMF_CODE.fd"), Path("/usr/share/OVMF/OVMF_VARS.fd")),
@@ -28,6 +61,7 @@ with tempfile.TemporaryDirectory() as temp:
         "qemu-system-x86_64", "-machine", "q35,accel=tcg", "-cpu", "max",
         "-m", "2048", "-smp", "2", "-display", "none", "-monitor", "none",
         "-serial", "stdio", "-no-reboot", "-nic", "user,model=virtio-net-pci",
+        "-qmp", f"unix:{Path(temp) / 'qmp.sock'},server=on,wait=off",
         "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,unit=1,file={nvram}",
         "-device", "virtio-vga", "-device", "qemu-xhci",
@@ -58,6 +92,8 @@ with tempfile.TemporaryDirectory() as temp:
                         guest.stdin.flush()
                         selected = True
                     if b"RAZIBU LIVE SELFTEST PASS" in pending:
+                        if arguments.screenshot:
+                            screenshot(str(Path(temp) / "qmp.sock"), Path(temp) / "screen.ppm", arguments.screenshot)
                         sys.exit(0)
             sys.exit("rAzibu live USB smoke test failed or timed out")
         finally:

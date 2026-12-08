@@ -24,7 +24,7 @@ jobs:
       - name: Build live USB image
         run: bash scripts/build.sh
       - name: Boot image and test the guest
-        run: python3 scripts/smoke.py dist/rAzibu-Live-x86_64.img
+        run: python3 scripts/smoke.py dist/rAzibu-Live-x86_64.img --screenshot dist/rAzibu-Desktop.png
       - name: Package the verified image
         run: |
           cd dist
@@ -32,7 +32,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: razibu-live
-          path: dist/rAzibu-Live-x86_64.zip
+          path: |
+            dist/rAzibu-Live-x86_64.zip
+            dist/rAzibu-Desktop.png
           compression-level: 0
 
   windows:
@@ -71,4 +73,4 @@ jobs:
           gh release create "$version" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --title "rAzibu Live $version" \
             --notes "Experimental x86-64 UEFI live USB. See the repository README for supported hardware and privacy behavior." \
-            release/rAzibu-Live-x86_64.zip release/rAzibu-USB-Creator.exe
+            release/rAzibu-Live-x86_64.zip release/rAzibu-USB-Creator.exe release/rAzibu-Desktop.png
