@@ -25,10 +25,10 @@ download "https://archive.mozilla.org/pub/firefox/releases/$firefox/linux-x86_64
     35e7b54b58aca4516e0d7992ddfdc30102c236dedc269e1f53a1581b1ca7cb55b9f946c57acf98eff3a4add594af08cfe083d33665aa0a2ab230bd2f0c38b4e1
 if [[ ! -f "$buildroot/Makefile" ]]; then tar -xf "$work/$archive" -C "$work"; fi
 chmod +x "$repo/board/post-build.sh"
-chmod +x "$repo/board/post-build.sh"
 make -C "$buildroot" O="$work/out" BR2_EXTERNAL="$repo" razibu_x86_64_defconfig
 for config in BR2_INIT_SYSTEMD BR2_PACKAGE_NETWORK_MANAGER_CLI BR2_PACKAGE_WESTON_DRM \
-              BR2_PACKAGE_LIBGTK3_WAYLAND BR2_PACKAGE_NFTABLES BR2_PACKAGE_SUDO; do
+              BR2_PACKAGE_LIBGTK3_WAYLAND BR2_PACKAGE_NFTABLES BR2_PACKAGE_SUDO \
+              BR2_PACKAGE_FOOT BR2_PACKAGE_WPA_SUPPLICANT_DBUS; do
     grep -qx "$config=y" "$work/out/.config" || { echo "Required option missing: $config" >&2; exit 1; }
 done
 make -C "$buildroot" O="$work/out" -j "${JOBS:-$(nproc)}"
